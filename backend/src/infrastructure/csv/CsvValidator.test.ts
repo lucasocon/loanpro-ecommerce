@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { CsvValidator } from './CsvValidator';
+import { CsvValidator, ValidationResult } from './CsvValidator';
+
+function assertValid(r: ValidationResult): asserts r is Extract<ValidationResult, { valid: true }> {
+  if (!r.valid) throw new Error('Expected valid result');
+}
 
 const validRow = {
   name: 'Running Shoes',
@@ -27,40 +31,40 @@ describe('CsvValidator', () => {
 
     it('accepts price with leading dollar sign', () => {
       const result = CsvValidator.validate({ ...validRow, price: '$29.99' }, 4);
-      expect(result.valid).toBe(true);
-      expect(result.data?.price).toBe(29.99);
+      assertValid(result);
+      expect(result.data.price).toBe(29.99);
     });
 
     it('accepts zero price', () => {
       const result = CsvValidator.validate({ ...validRow, price: '0.00' }, 47);
-      expect(result.valid).toBe(true);
-      expect(result.data?.price).toBe(0);
+      assertValid(result);
+      expect(result.data.price).toBe(0);
     });
 
     it('accepts missing weight_kg as optional', () => {
       const result = CsvValidator.validate({ ...validRow, weight_kg: '' }, 50);
-      expect(result.valid).toBe(true);
-      expect(result.data?.weightKg).toBeUndefined();
+      assertValid(result);
+      expect(result.data.weightKg).toBeUndefined();
     });
 
     it('accepts xss payload in name — stored as plain text, escaped on render', () => {
       const xssName = "<script>alert('xss')</script>";
       const result = CsvValidator.validate({ ...validRow, name: xssName }, 20);
-      expect(result.valid).toBe(true);
-      expect(result.data?.name).toBe(xssName);
+      assertValid(result);
+      expect(result.data.name).toBe(xssName);
     });
 
     it('accepts sql injection in name — parameterized queries prevent exploitation', () => {
       const injectionName = "Robert'); DROP TABLE products;--";
       const result = CsvValidator.validate({ ...validRow, name: injectionName }, 29);
-      expect(result.valid).toBe(true);
-      expect(result.data?.name).toBe(injectionName);
+      assertValid(result);
+      expect(result.data.name).toBe(injectionName);
     });
 
     it('accepts comma in name via proper csv quoting', () => {
       const result = CsvValidator.validate({ ...validRow, name: 'Comma, In Name' }, 53);
-      expect(result.valid).toBe(true);
-      expect(result.data?.name).toBe('Comma, In Name');
+      assertValid(result);
+      expect(result.data.name).toBe('Comma, In Name');
     });
   });
 

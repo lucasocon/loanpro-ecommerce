@@ -2,11 +2,9 @@ import { CreateProductInput } from '../../domain/entities/Product';
 import { ImportError } from '../../domain/entities/ImportJob';
 import { ParsedRow } from './CsvParser';
 
-interface ValidationResult {
-  valid: boolean;
-  errors: ImportError[];
-  data?: CreateProductInput;
-}
+export type ValidationResult =
+  | { valid: true; errors: []; data: CreateProductInput }
+  | { valid: false; errors: ImportError[]; data?: never };
 
 export class CsvValidator {
   static validate(row: ParsedRow, rowNumber: number): ValidationResult {

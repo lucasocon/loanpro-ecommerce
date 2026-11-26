@@ -52,7 +52,7 @@ export class ImportProducts {
       }
 
       try {
-        await this.productRepository.upsertBySku(validation.data!);
+        await this.productRepository.upsertBySku(validation.data);
         importedRows++;
       } catch (err: unknown) {
         const isDataError =
