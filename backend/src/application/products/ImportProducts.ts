@@ -23,14 +23,19 @@ export class ImportProducts {
 
   async start(filename: string, fileBuffer: Buffer): Promise<ImportJob> {
     const job = await this.importJobRepository.create(filename);
-    const fileStoreId = await this.fileStore.save(fileBuffer);
     try {
-      await this.jobQueue.send(IMPORT_QUEUE_NAME, {
-        jobId: job.id,
-        fileStoreId,
-      } satisfies ImportJobPayload);
+      const fileStoreId = await this.fileStore.save(fileBuffer);
+      try {
+        await this.jobQueue.send(IMPORT_QUEUE_NAME, {
+          jobId: job.id,
+          fileStoreId,
+        } satisfies ImportJobPayload);
+      } catch (err) {
+        await this.fileStore.delete(fileStoreId).catch(() => {});
+        throw err;
+      }
     } catch (err) {
-      await this.fileStore.delete(fileStoreId).catch(() => {});
+      await this.importJobRepository.fail(job.id).catch(() => {});
       throw err;
     }
     return job;

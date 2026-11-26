@@ -48,6 +48,13 @@ export class PostgresImportJobRepository implements IImportJobRepository {
     return this.mapJob(updated.rows[0], errorsResult.rows);
   }
 
+  async fail(id: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE import_jobs SET status = 'failed', completed_at = NOW() WHERE id = $1`,
+      [id]
+    );
+  }
+
   async findById(id: string): Promise<ImportJob | null> {
     const result = await this.pool.query(`SELECT * FROM import_jobs WHERE id = $1`, [id]);
     if (!result.rows[0]) return null;
