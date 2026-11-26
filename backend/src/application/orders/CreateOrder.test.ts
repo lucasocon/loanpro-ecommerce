@@ -18,7 +18,8 @@ const mockPendingOrder: Order = {
 const mockOrderRepo: IOrderRepository = {
   findById: vi.fn(),
   create: vi.fn(),
-  updateStatus: vi.fn(),
+  confirmOrder: vi.fn(),
+  cancelOrder: vi.fn(),
 };
 
 const mockPaymentService: IPaymentService = {
@@ -35,32 +36,34 @@ describe('CreateOrder', () => {
   it('confirms order when payment succeeds', async () => {
     vi.mocked(mockOrderRepo.create).mockResolvedValue(mockPendingOrder);
     vi.mocked(mockPaymentService.charge).mockResolvedValue({ success: true });
-    vi.mocked(mockOrderRepo.updateStatus).mockResolvedValue(undefined);
+    vi.mocked(mockOrderRepo.confirmOrder).mockResolvedValue(undefined);
 
     const useCase = new CreateOrder(mockOrderRepo, mockPaymentService, mockAuditLog);
     const result = await useCase.execute({ items: [{ productId: 'prod-1', quantity: 2 }] });
 
     expect(mockOrderRepo.create).toHaveBeenCalledWith([{ productId: 'prod-1', quantity: 2 }]);
     expect(mockPaymentService.charge).toHaveBeenCalledWith(20);
-    expect(mockOrderRepo.updateStatus).toHaveBeenCalledWith('order-1', 'confirmed', 'paid');
+    expect(mockOrderRepo.confirmOrder).toHaveBeenCalledWith('order-1');
+    expect(mockOrderRepo.cancelOrder).not.toHaveBeenCalled();
     expect(result.status).toBe('confirmed');
     expect(result.paymentStatus).toBe('paid');
   });
 
-  it('cancels order when payment fails', async () => {
+  it('cancels order and restores stock when payment fails', async () => {
     vi.mocked(mockOrderRepo.create).mockResolvedValue(mockPendingOrder);
     vi.mocked(mockPaymentService.charge).mockResolvedValue({ success: false });
-    vi.mocked(mockOrderRepo.updateStatus).mockResolvedValue(undefined);
+    vi.mocked(mockOrderRepo.cancelOrder).mockResolvedValue(undefined);
 
     const useCase = new CreateOrder(mockOrderRepo, mockPaymentService, mockAuditLog);
     const result = await useCase.execute({ items: [{ productId: 'prod-1', quantity: 2 }] });
 
-    expect(mockOrderRepo.updateStatus).toHaveBeenCalledWith('order-1', 'cancelled', 'failed');
+    expect(mockOrderRepo.cancelOrder).toHaveBeenCalledWith('order-1');
+    expect(mockOrderRepo.confirmOrder).not.toHaveBeenCalled();
     expect(result.status).toBe('cancelled');
     expect(result.paymentStatus).toBe('failed');
   });
 
-  it('propagates errors from repository create', async () => {
+  it('propagates errors from repository create without charging payment', async () => {
     vi.mocked(mockOrderRepo.create).mockRejectedValue(new Error('Insufficient stock'));
 
     const useCase = new CreateOrder(mockOrderRepo, mockPaymentService, mockAuditLog);
@@ -69,5 +72,7 @@ describe('CreateOrder', () => {
     ).rejects.toThrow('Insufficient stock');
 
     expect(mockPaymentService.charge).not.toHaveBeenCalled();
+    expect(mockOrderRepo.confirmOrder).not.toHaveBeenCalled();
+    expect(mockOrderRepo.cancelOrder).not.toHaveBeenCalled();
   });
 });

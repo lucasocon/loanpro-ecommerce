@@ -98,41 +98,43 @@ export class PostgresOrderRepository implements IOrderRepository {
     }
   }
 
-  async updateStatus(
-    id: string,
-    status: 'confirmed' | 'cancelled',
-    paymentStatus: 'paid' | 'failed'
-  ): Promise<void> {
-    if (status === 'cancelled') {
-      const client = await this.pool.connect();
-      try {
-        await client.query('BEGIN');
-        const itemsResult = await client.query(
-          'SELECT product_id, quantity FROM order_items WHERE order_id = $1',
-          [id]
-        );
-        for (const row of itemsResult.rows) {
-          await client.query(
-            'UPDATE products SET stock = stock + $1, updated_at = NOW() WHERE id = $2',
-            [parseInt(row.quantity, 10), row.product_id]
-          );
-        }
-        await client.query(
-          'UPDATE orders SET status = $1, payment_status = $2, updated_at = NOW() WHERE id = $3',
-          [status, paymentStatus, id]
-        );
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        client.release();
-      }
-    } else {
-      await this.pool.query(
-        'UPDATE orders SET status = $1, payment_status = $2, updated_at = NOW() WHERE id = $3',
-        [status, paymentStatus, id]
+  async confirmOrder(id: string): Promise<void> {
+    const result = await this.pool.query(
+      `UPDATE orders SET status = 'confirmed', payment_status = 'paid', updated_at = NOW() WHERE id = $1`,
+      [id]
+    );
+    if (result.rowCount === 0) {
+      throw new NotFoundError('Order', id);
+    }
+  }
+
+  async cancelOrder(id: string): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const itemsResult = await client.query(
+        'SELECT product_id, quantity FROM order_items WHERE order_id = $1',
+        [id]
       );
+      for (const row of itemsResult.rows) {
+        await client.query(
+          'UPDATE products SET stock = stock + $1, updated_at = NOW() WHERE id = $2',
+          [parseInt(row.quantity, 10), row.product_id]
+        );
+      }
+      const result = await client.query(
+        `UPDATE orders SET status = 'cancelled', payment_status = 'failed', updated_at = NOW() WHERE id = $1`,
+        [id]
+      );
+      if (result.rowCount === 0) {
+        throw new NotFoundError('Order', id);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
   }
 }

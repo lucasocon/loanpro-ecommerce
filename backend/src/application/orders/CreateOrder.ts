@@ -28,10 +28,16 @@ export class CreateOrder {
     const order = await this.orderRepository.create(input.items);
 
     const { success } = await this.paymentService.charge(order.total);
+
+    if (success) {
+      await this.orderRepository.confirmOrder(order.id);
+    } else {
+      await this.orderRepository.cancelOrder(order.id);
+    }
+
     const status = success ? 'confirmed' : 'cancelled';
     const paymentStatus = success ? 'paid' : 'failed';
 
-    await this.orderRepository.updateStatus(order.id, status, paymentStatus);
     await this.auditLog.log('order', order.id, 'create', { total: order.total, status, paymentStatus });
 
     return { ...order, status, paymentStatus };
