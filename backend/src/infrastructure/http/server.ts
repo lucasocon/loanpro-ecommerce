@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { getPool } from '../db/connection';
+import { runMigrations } from '../db/migrate';
 import { PostgresProductRepository } from '../db/postgres/ProductRepository';
 import { PostgresOrderRepository } from '../db/postgres/OrderRepository';
 import { PostgresImportJobRepository } from '../db/postgres/ImportJobRepository';
@@ -27,6 +28,7 @@ app.setErrorHandler((error, _request, reply) => {
 
 async function main() {
   const pool = getPool();
+  await runMigrations(pool);
 
   const productRepo = new PostgresProductRepository(pool);
   const orderRepo = new PostgresOrderRepository(pool);

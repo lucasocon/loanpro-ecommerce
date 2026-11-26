@@ -2,8 +2,7 @@ import { Pool } from 'pg';
 import fs from 'fs';
 import path from 'path';
 
-async function migrate() {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export async function runMigrations(pool: Pool): Promise<void> {
   const migrationsDir = path.join(__dirname, 'migrations');
   const files = fs.readdirSync(migrationsDir).sort();
 
@@ -14,11 +13,15 @@ async function migrate() {
     await pool.query(sql);
   }
 
-  await pool.end();
   console.log('Migrations complete');
 }
 
-migrate().catch((err) => {
-  console.error('Migration failed:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  runMigrations(pool)
+    .then(() => pool.end())
+    .catch((err) => {
+      console.error('Migration failed:', err);
+      process.exit(1);
+    });
+}
