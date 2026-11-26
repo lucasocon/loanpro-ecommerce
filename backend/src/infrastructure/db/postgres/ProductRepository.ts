@@ -69,13 +69,14 @@ export class PostgresProductRepository implements IProductRepository {
       ? `ORDER BY ts_rank(search_vector, plainto_tsquery('english', $1)) DESC`
       : 'ORDER BY created_at DESC';
 
-    const countResult = await this.pool.query(`SELECT COUNT(*) FROM products ${where}`, values);
+    const [countResult, dataResult] = await Promise.all([
+      this.pool.query(`SELECT COUNT(*) FROM products ${where}`, values),
+      this.pool.query(
+        `SELECT * FROM products ${where} ${orderBy} LIMIT $${idx} OFFSET $${idx + 1}`,
+        [...values, limit, offset]
+      ),
+    ]);
     const total = parseInt(countResult.rows[0].count, 10);
-
-    const dataResult = await this.pool.query(
-      `SELECT * FROM products ${where} ${orderBy} LIMIT $${idx} OFFSET $${idx + 1}`,
-      [...values, limit, offset]
-    );
 
     return {
       items: dataResult.rows.map(mapRow),
