@@ -9,6 +9,11 @@ export default function ProductsPage() {
   const [category, setCategory] = useState('');
   const [page, setPage] = useState(1);
   const [orderResult, setOrderResult] = useState<{ id: string; status: string; total: number } | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+
+  const getQty = (productId: string) => quantities[productId] ?? 1;
+  const setQty = (productId: string, value: number) =>
+    setQuantities((q) => ({ ...q, [productId]: value }));
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['products', search, category, page],
@@ -22,7 +27,7 @@ export default function ProductsPage() {
 
   const purchaseMutation = useMutation({
     mutationFn: (product: Product) =>
-      ordersApi.create([{ productId: product.id, quantity: 1 }]),
+      ordersApi.create([{ productId: product.id, quantity: getQty(product.id) }]),
     onSuccess: (order) => {
       setOrderResult({ id: order.id, status: order.paymentStatus, total: order.total });
       queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -80,7 +85,16 @@ export default function ProductsPage() {
                 <p style={{ fontSize: '0.85rem', color: product.stock > 0 ? '#059669' : '#dc2626', margin: '0.25rem 0' }}>
                   {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
                 </p>
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', alignItems: 'center' }}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={product.stock}
+                    value={getQty(product.id)}
+                    onChange={(e) => setQty(product.id, Math.min(product.stock, Math.max(1, parseInt(e.target.value) || 1)))}
+                    disabled={product.stock === 0}
+                    style={{ width: 52, padding: '0.35rem 0.4rem', border: '1px solid #d1d5db', borderRadius: 5, textAlign: 'center', fontSize: '0.875rem' }}
+                  />
                   <button
                     onClick={() => purchaseMutation.mutate(product)}
                     disabled={product.stock === 0 || purchaseMutation.isPending}
