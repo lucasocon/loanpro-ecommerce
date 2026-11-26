@@ -49,10 +49,8 @@ async function main() {
   const pgBossQueue = new PgBossJobQueue(queue);
   const fileStore = new PostgresImportFileStore(pool);
   const importProducts = new ImportProducts(productRepo, importJobRepo, pgBossQueue, fileStore);
-  await queue.work<ImportJobPayload>(IMPORT_QUEUE_NAME, async (jobs) => {
-    for (const job of jobs) {
-      await importProducts.process(job.data.jobId, job.data.fileStoreId);
-    }
+  await queue.work<ImportJobPayload>(IMPORT_QUEUE_NAME, { batchSize: 1 }, async (jobs) => {
+    await importProducts.process(jobs[0].data.jobId, jobs[0].data.fileStoreId);
   });
 
   await app.register(productRoutes, {
