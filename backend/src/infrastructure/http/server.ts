@@ -8,6 +8,8 @@ import { PostgresProductRepository } from '../db/postgres/ProductRepository';
 import { PostgresOrderRepository } from '../db/postgres/OrderRepository';
 import { PostgresImportJobRepository } from '../db/postgres/ImportJobRepository';
 import { FakePaymentService } from '../payment/FakePaymentService';
+import { getJobQueue } from '../queue/JobQueue';
+import { ImportProducts, IMPORT_QUEUE_NAME, ImportJobPayload } from '../../application/products/ImportProducts';
 import { productRoutes } from './routes/products';
 import { orderRoutes } from './routes/orders';
 import { DomainError } from '../../domain/errors/DomainError';
@@ -39,6 +41,13 @@ async function main() {
   const orderRepo = new PostgresOrderRepository(pool);
   const importJobRepo = new PostgresImportJobRepository(pool);
   const paymentService = new FakePaymentService();
+  const importProducts = new ImportProducts(productRepo, importJobRepo);
+
+  const queue = await getJobQueue();
+  await queue.work<ImportJobPayload>(IMPORT_QUEUE_NAME, async (job) => {
+    const buffer = Buffer.from(job.data.fileBuffer);
+    await importProducts.process(job.data.jobId, buffer);
+  });
 
   await app.register(productRoutes, {
     prefix: '/api/v1/products',

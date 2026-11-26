@@ -4,6 +4,13 @@ import { ImportError, ImportJob } from '../../domain/entities/ImportJob';
 import { CsvParser } from '../../infrastructure/csv/CsvParser';
 import { CsvValidator } from '../../infrastructure/csv/CsvValidator';
 
+export const IMPORT_QUEUE_NAME = 'import-products';
+
+export interface ImportJobPayload {
+  jobId: string;
+  fileBuffer: number[];
+}
+
 export class ImportProducts {
   constructor(
     private readonly productRepository: IProductRepository,
@@ -12,7 +19,14 @@ export class ImportProducts {
 
   async start(filename: string, fileBuffer: Buffer): Promise<ImportJob> {
     const job = await this.importJobRepository.create(filename);
-    setImmediate(() => this.process(job.id, fileBuffer));
+
+    const { getJobQueue } = await import('../../infrastructure/queue/JobQueue');
+    const queue = await getJobQueue();
+    await queue.send(IMPORT_QUEUE_NAME, {
+      jobId: job.id,
+      fileBuffer: Array.from(fileBuffer),
+    } satisfies ImportJobPayload);
+
     return job;
   }
 
