@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { NotFoundError } from '../../domain/errors/DomainError';
 import { IProductRepository } from '../../domain/repositories/IProductRepository';
 import { IAuditLogRepository } from '../../domain/repositories/IAuditLogRepository';
 import { Product } from '../../domain/entities/Product';
@@ -22,10 +21,6 @@ export class UpdateProduct {
   ) {}
 
   async execute(id: string, dto: UpdateProductDTO): Promise<Product> {
-    const existing = await this.productRepository.findById(id);
-    if (!existing) {
-      throw new NotFoundError('Product', id);
-    }
     const product = await this.productRepository.update(id, dto);
     await this.auditLog.log('product', id, 'update', dto as Record<string, unknown>);
     return product;
