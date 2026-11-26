@@ -1,5 +1,6 @@
 import { IProductRepository } from '../../domain/repositories/IProductRepository';
 import { IImportJobRepository } from '../../domain/repositories/IImportJobRepository';
+import { IJobQueue } from '../../domain/services/IJobQueue';
 import { ImportError, ImportJob } from '../../domain/entities/ImportJob';
 import { CsvParser } from '../../infrastructure/csv/CsvParser';
 import { CsvValidator } from '../../infrastructure/csv/CsvValidator';
@@ -14,19 +15,16 @@ export interface ImportJobPayload {
 export class ImportProducts {
   constructor(
     private readonly productRepository: IProductRepository,
-    private readonly importJobRepository: IImportJobRepository
+    private readonly importJobRepository: IImportJobRepository,
+    private readonly jobQueue: IJobQueue
   ) {}
 
   async start(filename: string, fileBuffer: Buffer): Promise<ImportJob> {
     const job = await this.importJobRepository.create(filename);
-
-    const { getJobQueue } = await import('../../infrastructure/queue/JobQueue');
-    const queue = await getJobQueue();
-    await queue.send(IMPORT_QUEUE_NAME, {
+    await this.jobQueue.send(IMPORT_QUEUE_NAME, {
       jobId: job.id,
       fileBuffer: Array.from(fileBuffer),
     } satisfies ImportJobPayload);
-
     return job;
   }
 

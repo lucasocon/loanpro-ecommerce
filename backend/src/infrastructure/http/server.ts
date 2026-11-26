@@ -10,6 +10,7 @@ import { PostgresImportJobRepository } from '../db/postgres/ImportJobRepository'
 import { PostgresAuditLogRepository } from '../db/postgres/AuditLogRepository';
 import { FakePaymentService } from '../payment/FakePaymentService';
 import { getJobQueue } from '../queue/JobQueue';
+import { PgBossJobQueue } from '../queue/PgBossJobQueue';
 import { ImportProducts, IMPORT_QUEUE_NAME, ImportJobPayload } from '../../application/products/ImportProducts';
 import { productRoutes } from './routes/products';
 import { orderRoutes } from './routes/orders';
@@ -43,9 +44,9 @@ async function main() {
   const importJobRepo = new PostgresImportJobRepository(pool);
   const auditLog = new PostgresAuditLogRepository(pool);
   const paymentService = new FakePaymentService();
-  const importProducts = new ImportProducts(productRepo, importJobRepo);
-
   const queue = await getJobQueue();
+  const pgBossQueue = new PgBossJobQueue(queue);
+  const importProducts = new ImportProducts(productRepo, importJobRepo, pgBossQueue);
   await queue.work<ImportJobPayload>(IMPORT_QUEUE_NAME, async (job) => {
     const buffer = Buffer.from(job.data.fileBuffer);
     await importProducts.process(job.data.jobId, buffer);
