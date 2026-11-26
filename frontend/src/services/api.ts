@@ -75,8 +75,11 @@ export const productsApi = {
   import: (file: File) => {
     const form = new FormData();
     form.append('file', file);
-    return http.post<ImportJob>('/api/v1/products/import', form).then((r) => r.data);
+    return http.post<{ jobId: string; status: string; message: string }>('/api/v1/products/import', form).then((r) => r.data);
   },
+
+  getImportJob: (jobId: string) =>
+    http.get<ImportJob>(`/api/v1/products/import/${jobId}`).then((r) => r.data),
 };
 
 export const ordersApi = {

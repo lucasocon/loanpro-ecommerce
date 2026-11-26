@@ -10,16 +10,20 @@ export class ImportProducts {
     private readonly importJobRepository: IImportJobRepository
   ) {}
 
-  async execute(filename: string, fileBuffer: Buffer): Promise<ImportJob> {
+  async start(filename: string, fileBuffer: Buffer): Promise<ImportJob> {
     const job = await this.importJobRepository.create(filename);
-    const rows = await CsvParser.parse(fileBuffer);
+    setImmediate(() => this.process(job.id, fileBuffer));
+    return job;
+  }
+
+  async process(jobId: string, fileBuffer: Buffer): Promise<void> {
+    const rows = CsvParser.parse(fileBuffer);
     const errors: ImportError[] = [];
     let importedRows = 0;
 
     for (let i = 0; i < rows.length; i++) {
       const rowNumber = i + 2;
-      const row = rows[i];
-      const validation = CsvValidator.validate(row, rowNumber);
+      const validation = CsvValidator.validate(rows[i], rowNumber);
 
       if (!validation.valid) {
         errors.push(...validation.errors);
@@ -30,15 +34,10 @@ export class ImportProducts {
         await this.productRepository.upsertBySku(validation.data!);
         importedRows++;
       } catch {
-        errors.push({
-          rowNumber,
-          field: null,
-          rawValue: null,
-          message: 'Failed to persist row',
-        });
+        errors.push({ rowNumber, field: null, rawValue: null, message: 'Failed to persist row' });
       }
     }
 
-    return this.importJobRepository.complete(job.id, importedRows, errors.length, errors);
+    await this.importJobRepository.complete(jobId, importedRows, errors.length, errors);
   }
 }

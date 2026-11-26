@@ -1,14 +1,30 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { productsApi, ImportJob } from '../services/api';
 
 export default function ImportPage() {
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<ImportJob | null>(null);
+  const [polling, setPolling] = useState(false);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+  }, []);
 
   const mutation = useMutation({
     mutationFn: (f: File) => productsApi.import(f),
-    onSuccess: (job) => setResult(job),
+    onSuccess: ({ jobId }) => {
+      setPolling(true);
+      pollRef.current = setInterval(async () => {
+        const job = await productsApi.getImportJob(jobId);
+        if (job.status === 'completed' || job.status === 'failed') {
+          clearInterval(pollRef.current!);
+          setPolling(false);
+          setResult(job);
+        }
+      }, 1000);
+    },
   });
 
   return (
@@ -27,10 +43,10 @@ export default function ImportPage() {
         />
         <button
           onClick={() => file && mutation.mutate(file)}
-          disabled={!file || mutation.isPending}
+          disabled={!file || mutation.isPending || polling}
           style={{ padding: '0.5rem 1.5rem', background: '#2563eb', color: '#fff', border: 'none', borderRadius: 6, cursor: file ? 'pointer' : 'not-allowed', fontWeight: 600 }}
         >
-          {mutation.isPending ? 'Importing...' : 'Import'}
+          {polling ? 'Processing...' : mutation.isPending ? 'Uploading...' : 'Import'}
         </button>
       </div>
 

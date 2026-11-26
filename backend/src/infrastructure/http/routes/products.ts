@@ -72,7 +72,20 @@ export async function productRoutes(app: FastifyInstance, opts: ProductRoutesOpt
     }
     const buffer = await data.toBuffer();
     const useCase = new ImportProducts(productRepo, importJobRepo);
-    const job = await useCase.execute(data.filename, buffer);
-    return reply.status(202).send(job);
+    const job = await useCase.start(data.filename, buffer);
+    return reply.status(202).send({
+      jobId: job.id,
+      status: job.status,
+      message: 'Import started. Poll /import/:id for results.',
+    });
+  });
+
+  app.get('/import/:jobId', async (request, reply) => {
+    const { jobId } = request.params as { jobId: string };
+    const job = await importJobRepo.findById(jobId);
+    if (!job) {
+      return reply.status(404).send({ error: `Import job "${jobId}" not found` });
+    }
+    return reply.send(job);
   });
 }
