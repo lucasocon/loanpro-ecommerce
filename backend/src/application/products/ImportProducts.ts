@@ -3,8 +3,8 @@ import { IImportJobRepository } from '../../domain/repositories/IImportJobReposi
 import { IImportFileStore } from '../../domain/repositories/IImportFileStore';
 import { IJobQueue } from '../../domain/services/IJobQueue';
 import { ImportError, ImportJob } from '../../domain/entities/ImportJob';
-import { CsvParser } from '../../infrastructure/csv/CsvParser';
-import { CsvValidator } from '../../infrastructure/csv/CsvValidator';
+import { CsvParser } from '../csv/CsvParser';
+import { CsvValidator } from '../csv/CsvValidator';
 
 export const IMPORT_QUEUE_NAME = 'import-products';
 
