@@ -15,8 +15,7 @@ export class PostgresImportJobRepository implements IImportJobRepository {
     return this.mapJob(result.rows[0], []);
   }
 
-  async complete(id: string, importedRows: number, failedRows: number, errors: ImportError[]): Promise<ImportJob> {
-    const totalRows = importedRows + failedRows;
+  async complete(id: string, totalRows: number, importedRows: number, failedRows: number, errors: ImportError[]): Promise<ImportJob> {
     const status = failedRows === totalRows && totalRows > 0 ? 'failed' : 'completed';
 
     await this.pool.query(

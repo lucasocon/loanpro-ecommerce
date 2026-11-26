@@ -38,6 +38,6 @@ export class ImportProducts {
       }
     }
 
-    await this.importJobRepository.complete(jobId, importedRows, errors.length, errors);
+    await this.importJobRepository.complete(jobId, rows.length, importedRows, errors.length, errors);
   }
 }
