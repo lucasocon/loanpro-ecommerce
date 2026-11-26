@@ -4,22 +4,43 @@ import { Order } from '../../../domain/entities/Order';
 import { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
 import { InsufficientStockError, NotFoundError } from '../../../domain/errors/DomainError';
 
+function mapOrderFields(row: Record<string, unknown>) {
+  return {
+    id: row.id as string,
+    status: row.status as Order['status'],
+    total: parseFloat(row.total as string),
+    createdAt: new Date(row.created_at as string),
+    updatedAt: new Date(row.updated_at as string),
+  };
+}
+
+function mapReturnedItem(item: Record<string, unknown>) {
+  return {
+    id: item.id as string,
+    orderId: item.order_id as string,
+    productId: item.product_id as string,
+    productName: item.product_name as string,
+    quantity: parseInt(item.quantity as string, 10),
+    priceAtPurchase: parseFloat(item.price_at_purchase as string),
+  };
+}
+
+function mapJoinedItem(row: Record<string, unknown>) {
+  return {
+    id: row.item_id as string,
+    orderId: row.order_id as string,
+    productId: row.product_id as string,
+    productName: row.product_name as string,
+    quantity: parseInt(row.quantity as string, 10),
+    priceAtPurchase: parseFloat(row.price_at_purchase as string),
+  };
+}
+
 function mapOrder(orderRow: Record<string, unknown>, items: Record<string, unknown>[]): Order {
   return {
-    id: orderRow.id as string,
-    status: orderRow.status as Order['status'],
-    total: parseFloat(orderRow.total as string),
+    ...mapOrderFields(orderRow),
     paymentStatus: orderRow.payment_status as Order['paymentStatus'],
-    items: items.map((item) => ({
-      id: item.id as string,
-      orderId: item.order_id as string,
-      productId: item.product_id as string,
-      productName: item.product_name as string,
-      quantity: parseInt(item.quantity as string, 10),
-      priceAtPurchase: parseFloat(item.price_at_purchase as string),
-    })),
-    createdAt: new Date(orderRow.created_at as string),
-    updatedAt: new Date(orderRow.updated_at as string),
+    items: items.map(mapReturnedItem),
   };
 }
 
@@ -41,22 +62,9 @@ export class PostgresOrderRepository implements IOrderRepository {
 
     const first = result.rows[0];
     return {
-      id: first.id as string,
-      status: first.status as Order['status'],
-      total: parseFloat(first.total as string),
+      ...mapOrderFields(first),
       paymentStatus: first.payment_status as Order['paymentStatus'],
-      createdAt: new Date(first.created_at as string),
-      updatedAt: new Date(first.updated_at as string),
-      items: result.rows
-        .filter((row) => row.item_id !== null)
-        .map((row) => ({
-          id: row.item_id as string,
-          orderId: row.order_id as string,
-          productId: row.product_id as string,
-          productName: row.product_name as string,
-          quantity: parseInt(row.quantity as string, 10),
-          priceAtPurchase: parseFloat(row.price_at_purchase as string),
-        })),
+      items: result.rows.filter((row) => row.item_id !== null).map(mapJoinedItem),
     };
   }
 
