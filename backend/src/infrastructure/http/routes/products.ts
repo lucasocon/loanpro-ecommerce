@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyPluginOptions } from 'fastify';
 import { IProductRepository } from '../../../domain/repositories/IProductRepository';
 import { IImportJobRepository } from '../../../domain/repositories/IImportJobRepository';
+import { IAuditLogRepository } from '../../../domain/repositories/IAuditLogRepository';
 import { CreateProduct, CreateProductSchema } from '../../../application/products/CreateProduct';
 import { UpdateProduct, UpdateProductSchema } from '../../../application/products/UpdateProduct';
 import { DeleteProduct } from '../../../application/products/DeleteProduct';
@@ -11,10 +12,11 @@ import { ImportProducts } from '../../../application/products/ImportProducts';
 interface ProductRoutesOptions extends FastifyPluginOptions {
   productRepo: IProductRepository;
   importJobRepo: IImportJobRepository;
+  auditLog: IAuditLogRepository;
 }
 
 export async function productRoutes(app: FastifyInstance, opts: ProductRoutesOptions) {
-  const { productRepo, importJobRepo } = opts;
+  const { productRepo, importJobRepo, auditLog } = opts;
 
   app.get('/', async (request, reply) => {
     const { q, category, minPrice, maxPrice, page, limit } = request.query as Record<string, string>;
@@ -42,7 +44,7 @@ export async function productRoutes(app: FastifyInstance, opts: ProductRoutesOpt
     if (!parsed.success) {
       return reply.status(400).send({ error: 'Validation error', details: parsed.error.flatten() });
     }
-    const useCase = new CreateProduct(productRepo);
+    const useCase = new CreateProduct(productRepo, auditLog);
     const product = await useCase.execute(parsed.data);
     return reply.status(201).send(product);
   });
@@ -53,14 +55,14 @@ export async function productRoutes(app: FastifyInstance, opts: ProductRoutesOpt
     if (!parsed.success) {
       return reply.status(400).send({ error: 'Validation error', details: parsed.error.flatten() });
     }
-    const useCase = new UpdateProduct(productRepo);
+    const useCase = new UpdateProduct(productRepo, auditLog);
     const product = await useCase.execute(id, parsed.data);
     return reply.send(product);
   });
 
   app.delete('/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const useCase = new DeleteProduct(productRepo);
+    const useCase = new DeleteProduct(productRepo, auditLog);
     await useCase.execute(id);
     return reply.status(204).send();
   });

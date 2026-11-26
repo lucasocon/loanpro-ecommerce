@@ -7,6 +7,7 @@ import { runMigrations } from '../db/migrate';
 import { PostgresProductRepository } from '../db/postgres/ProductRepository';
 import { PostgresOrderRepository } from '../db/postgres/OrderRepository';
 import { PostgresImportJobRepository } from '../db/postgres/ImportJobRepository';
+import { PostgresAuditLogRepository } from '../db/postgres/AuditLogRepository';
 import { FakePaymentService } from '../payment/FakePaymentService';
 import { getJobQueue } from '../queue/JobQueue';
 import { ImportProducts, IMPORT_QUEUE_NAME, ImportJobPayload } from '../../application/products/ImportProducts';
@@ -40,6 +41,7 @@ async function main() {
   const productRepo = new PostgresProductRepository(pool);
   const orderRepo = new PostgresOrderRepository(pool);
   const importJobRepo = new PostgresImportJobRepository(pool);
+  const auditLog = new PostgresAuditLogRepository(pool);
   const paymentService = new FakePaymentService();
   const importProducts = new ImportProducts(productRepo, importJobRepo);
 
@@ -53,6 +55,7 @@ async function main() {
     prefix: '/api/v1/products',
     productRepo,
     importJobRepo,
+    auditLog,
   });
 
   await app.register(orderRoutes, {
@@ -60,6 +63,7 @@ async function main() {
     orderRepo,
     productRepo,
     paymentService,
+    auditLog,
   });
 
   app.get('/health', async () => ({ status: 'ok' }));

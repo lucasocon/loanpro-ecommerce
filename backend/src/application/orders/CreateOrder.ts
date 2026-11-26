@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IOrderRepository } from '../../domain/repositories/IOrderRepository';
 import { IProductRepository } from '../../domain/repositories/IProductRepository';
 import { IPaymentService } from '../../domain/repositories/IPaymentService';
+import { IAuditLogRepository } from '../../domain/repositories/IAuditLogRepository';
 import { Order } from '../../domain/entities/Order';
 import { NotFoundError, InsufficientStockError } from '../../domain/errors/DomainError';
 
@@ -22,7 +23,8 @@ export class CreateOrder {
   constructor(
     private readonly orderRepository: IOrderRepository,
     private readonly productRepository: IProductRepository,
-    private readonly paymentService: IPaymentService
+    private readonly paymentService: IPaymentService,
+    private readonly auditLog: IAuditLogRepository
   ) {}
 
   async execute(input: CreateOrderInput): Promise<Order> {
@@ -50,11 +52,13 @@ export class CreateOrder {
     const total = resolvedItems.reduce((sum, i) => sum + i.priceAtPurchase * i.quantity, 0);
     const { success } = await this.paymentService.charge(total);
 
-    return this.orderRepository.create({
+    const order = await this.orderRepository.create({
       items: resolvedItems,
       total,
       status: success ? 'confirmed' : 'cancelled',
       paymentStatus: success ? 'paid' : 'failed',
     });
+    await this.auditLog.log('order', order.id, 'create', { total: order.total, status: order.status, paymentStatus: order.paymentStatus });
+    return order;
   }
 }
