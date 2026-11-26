@@ -7,13 +7,16 @@ import { runMigrations } from '../db/migrate';
 import { PostgresProductRepository } from '../db/postgres/ProductRepository';
 import { PostgresOrderRepository } from '../db/postgres/OrderRepository';
 import { PostgresImportJobRepository } from '../db/postgres/ImportJobRepository';
+import { FakePaymentService } from '../payment/FakePaymentService';
 import { productRoutes } from './routes/products';
 import { orderRoutes } from './routes/orders';
 import { DomainError } from '../../domain/errors/DomainError';
 
 const app = Fastify({ logger: true });
 
-app.register(cors, { origin: true });
+app.register(cors, {
+  origin: process.env.ALLOWED_ORIGINS?.split(',') ?? false,
+});
 app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
 app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
 
@@ -35,6 +38,7 @@ async function main() {
   const productRepo = new PostgresProductRepository(pool);
   const orderRepo = new PostgresOrderRepository(pool);
   const importJobRepo = new PostgresImportJobRepository(pool);
+  const paymentService = new FakePaymentService();
 
   await app.register(productRoutes, {
     prefix: '/api/v1/products',
@@ -46,6 +50,7 @@ async function main() {
     prefix: '/api/v1/orders',
     orderRepo,
     productRepo,
+    paymentService,
   });
 
   app.get('/health', async () => ({ status: 'ok' }));

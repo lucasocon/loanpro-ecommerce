@@ -1,34 +1,24 @@
 import { FastifyInstance, FastifyPluginOptions } from 'fastify';
-import { z } from 'zod';
 import { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
 import { IProductRepository } from '../../../domain/repositories/IProductRepository';
-import { CreateOrder } from '../../../application/orders/CreateOrder';
+import { IPaymentService } from '../../../domain/repositories/IPaymentService';
+import { CreateOrder, CreateOrderSchema } from '../../../application/orders/CreateOrder';
 
 interface OrderRoutesOptions extends FastifyPluginOptions {
   orderRepo: IOrderRepository;
   productRepo: IProductRepository;
+  paymentService: IPaymentService;
 }
 
-const CreateOrderSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        productId: z.string().uuid(),
-        quantity: z.number().int().positive(),
-      })
-    )
-    .min(1, 'Order must have at least one item'),
-});
-
 export async function orderRoutes(app: FastifyInstance, opts: OrderRoutesOptions) {
-  const { orderRepo, productRepo } = opts;
+  const { orderRepo, productRepo, paymentService } = opts;
 
   app.post('/', async (request, reply) => {
     const parsed = CreateOrderSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: 'Validation error', details: parsed.error.flatten() });
     }
-    const useCase = new CreateOrder(orderRepo, productRepo);
+    const useCase = new CreateOrder(orderRepo, productRepo, paymentService);
     const order = await useCase.execute(parsed.data);
     return reply.status(201).send(order);
   });

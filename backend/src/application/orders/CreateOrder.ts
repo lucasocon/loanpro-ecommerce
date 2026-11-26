@@ -1,24 +1,60 @@
+import { z } from 'zod';
 import { IOrderRepository } from '../../domain/repositories/IOrderRepository';
 import { IProductRepository } from '../../domain/repositories/IProductRepository';
-import { Order, CreateOrderInput } from '../../domain/entities/Order';
+import { IPaymentService } from '../../domain/repositories/IPaymentService';
+import { Order } from '../../domain/entities/Order';
 import { NotFoundError, InsufficientStockError } from '../../domain/errors/DomainError';
+
+export const CreateOrderSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.number().int().positive(),
+      })
+    )
+    .min(1, 'Order must have at least one item'),
+});
+
+export type CreateOrderInput = z.infer<typeof CreateOrderSchema>;
 
 export class CreateOrder {
   constructor(
     private readonly orderRepository: IOrderRepository,
-    private readonly productRepository: IProductRepository
+    private readonly productRepository: IProductRepository,
+    private readonly paymentService: IPaymentService
   ) {}
 
   async execute(input: CreateOrderInput): Promise<Order> {
+    const resolvedItems: Array<{
+      productId: string;
+      productName: string;
+      quantity: number;
+      priceAtPurchase: number;
+    }> = [];
+
     for (const item of input.items) {
       const product = await this.productRepository.findById(item.productId);
-      if (!product) {
-        throw new NotFoundError('Product', item.productId);
-      }
+      if (!product) throw new NotFoundError('Product', item.productId);
       if (product.stock < item.quantity) {
         throw new InsufficientStockError(item.productId, item.quantity, product.stock);
       }
+      resolvedItems.push({
+        productId: item.productId,
+        productName: product.name,
+        quantity: item.quantity,
+        priceAtPurchase: product.price,
+      });
     }
-    return this.orderRepository.create(input);
+
+    const total = resolvedItems.reduce((sum, i) => sum + i.priceAtPurchase * i.quantity, 0);
+    const { success } = await this.paymentService.charge(total);
+
+    return this.orderRepository.create({
+      items: resolvedItems,
+      total,
+      status: success ? 'confirmed' : 'cancelled',
+      paymentStatus: success ? 'paid' : 'failed',
+    });
   }
 }

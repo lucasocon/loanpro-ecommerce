@@ -1,8 +1,8 @@
 import { Pool } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
-import { Order, CreateOrderInput } from '../../../domain/entities/Order';
-import { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
-import { InsufficientStockError, NotFoundError } from '../../../domain/errors/DomainError';
+import { Order } from '../../../domain/entities/Order';
+import { IOrderRepository, CreateOrderData } from '../../../domain/repositories/IOrderRepository';
+import { InsufficientStockError } from '../../../domain/errors/DomainError';
 
 function mapOrder(orderRow: Record<string, unknown>, items: Record<string, unknown>[]): Order {
   return {
@@ -33,77 +33,41 @@ export class PostgresOrderRepository implements IOrderRepository {
     return mapOrder(orderResult.rows[0], itemsResult.rows);
   }
 
-  async create(input: CreateOrderInput): Promise<Order> {
+  async create(data: CreateOrderData): Promise<Order> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const orderId = uuidv4();
 
-      const resolvedItems: Array<{
-        productId: string;
-        productName: string;
-        quantity: number;
-        price: number;
-      }> = [];
-
-      for (const item of input.items) {
-        const result = await client.query(
-          'SELECT id, name, price, stock FROM products WHERE id = $1 FOR UPDATE',
-          [item.productId]
-        );
-
-        if (!result.rows[0]) {
-          throw new NotFoundError('Product', item.productId);
-        }
-
-        const product = result.rows[0];
-        const stock = parseInt(product.stock, 10);
-
-        if (stock < item.quantity) {
-          throw new InsufficientStockError(item.productId, item.quantity, stock);
-        }
-
-        await client.query(
-          'UPDATE products SET stock = stock - $1, updated_at = NOW() WHERE id = $2',
-          [item.quantity, item.productId]
-        );
-
-        resolvedItems.push({
-          productId: item.productId,
-          productName: product.name,
-          quantity: item.quantity,
-          price: parseFloat(product.price),
-        });
-      }
-
-      const total = resolvedItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
-
-      const paymentSuccess = await this.fakePayment(total);
-      const paymentStatus = paymentSuccess ? 'paid' : 'failed';
-      const orderStatus = paymentSuccess ? 'confirmed' : 'cancelled';
-
-      if (!paymentSuccess) {
-        for (const item of resolvedItems) {
+      if (data.status === 'confirmed') {
+        for (const item of data.items) {
+          const result = await client.query(
+            'SELECT stock FROM products WHERE id = $1 FOR UPDATE',
+            [item.productId]
+          );
+          const stock = parseInt(result.rows[0]?.stock, 10);
+          if (!result.rows[0] || stock < item.quantity) {
+            throw new InsufficientStockError(item.productId, item.quantity, stock ?? 0);
+          }
           await client.query(
-            'UPDATE products SET stock = stock + $1, updated_at = NOW() WHERE id = $2',
+            'UPDATE products SET stock = stock - $1, updated_at = NOW() WHERE id = $2',
             [item.quantity, item.productId]
           );
         }
       }
 
-      const orderId = uuidv4();
       const orderResult = await client.query(
         `INSERT INTO orders (id, status, total, payment_status)
          VALUES ($1, $2, $3, $4) RETURNING *`,
-        [orderId, orderStatus, total.toFixed(2), paymentStatus]
+        [orderId, data.status, data.total.toFixed(2), data.paymentStatus]
       );
 
       const itemRows: Record<string, unknown>[] = [];
-      for (const item of resolvedItems) {
-        const itemId = uuidv4();
+      for (const item of data.items) {
         const itemResult = await client.query(
           `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price_at_purchase)
            VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-          [itemId, orderId, item.productId, item.productName, item.quantity, item.price]
+          [uuidv4(), orderId, item.productId, item.productName, item.quantity, item.priceAtPurchase]
         );
         itemRows.push(itemResult.rows[0]);
       }
@@ -116,10 +80,5 @@ export class PostgresOrderRepository implements IOrderRepository {
     } finally {
       client.release();
     }
-  }
-
-  private async fakePayment(total: number): Promise<boolean> {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    return total >= 0;
   }
 }
