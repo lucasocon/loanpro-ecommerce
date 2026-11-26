@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyPluginOptions } from 'fastify';
+import { z } from 'zod';
 import { IProductRepository } from '../../../domain/repositories/IProductRepository';
 import { IImportJobRepository } from '../../../domain/repositories/IImportJobRepository';
 import { IAuditLogRepository } from '../../../domain/repositories/IAuditLogRepository';
@@ -8,6 +9,15 @@ import { DeleteProduct } from '../../../application/products/DeleteProduct';
 import { GetProduct } from '../../../application/products/GetProduct';
 import { SearchProducts } from '../../../application/products/SearchProducts';
 import { ImportProducts } from '../../../application/products/ImportProducts';
+
+const SearchQuerySchema = z.object({
+  q: z.string().optional(),
+  category: z.string().optional(),
+  minPrice: z.coerce.number().nonnegative().optional(),
+  maxPrice: z.coerce.number().nonnegative().optional(),
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+});
 
 interface ProductRoutesOptions extends FastifyPluginOptions {
   productRepo: IProductRepository;
@@ -20,16 +30,13 @@ export async function productRoutes(app: FastifyInstance, opts: ProductRoutesOpt
   const { productRepo, importJobRepo, auditLog, importProducts } = opts;
 
   app.get('/', async (request, reply) => {
-    const { q, category, minPrice, maxPrice, page, limit } = request.query as Record<string, string>;
+    const parsed = SearchQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Invalid query parameters', details: parsed.error.flatten() });
+    }
+    const { q, category, minPrice, maxPrice, page, limit } = parsed.data;
     const useCase = new SearchProducts(productRepo);
-    const result = await useCase.execute({
-      query: q,
-      category,
-      minPrice: minPrice ? parseFloat(minPrice) : undefined,
-      maxPrice: maxPrice ? parseFloat(maxPrice) : undefined,
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 20,
-    });
+    const result = await useCase.execute({ query: q, category, minPrice, maxPrice, page, limit });
     return reply.send(result);
   });
 
