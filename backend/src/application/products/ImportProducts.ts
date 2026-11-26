@@ -49,8 +49,15 @@ export class ImportProducts {
       try {
         await this.productRepository.upsertBySku(validation.data!);
         importedRows++;
-      } catch {
-        errors.push({ rowNumber, field: null, rawValue: null, message: 'Failed to persist row' });
+      } catch (err: unknown) {
+        const isDataError =
+          err instanceof Error &&
+          (err.message.includes('violates') || err.message.includes('invalid input'));
+        if (isDataError) {
+          errors.push({ rowNumber, field: null, rawValue: null, message: 'Failed to persist row' });
+        } else {
+          throw err;
+        }
       }
     }
 
