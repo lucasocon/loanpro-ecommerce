@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CreateOrder } from './CreateOrder';
 import { IOrderRepository } from '../../domain/repositories/IOrderRepository';
-import { IPaymentService } from '../../domain/repositories/IPaymentService';
+import { IPaymentService } from '../../domain/services/IPaymentService';
 import { IAuditLogRepository } from '../../domain/repositories/IAuditLogRepository';
 import { Order } from '../../domain/entities/Order';
 

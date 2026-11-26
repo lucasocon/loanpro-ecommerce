@@ -1,4 +1,4 @@
-import { IPaymentService, PaymentResult } from '../../domain/repositories/IPaymentService';
+import { IPaymentService, PaymentResult } from '../../domain/services/IPaymentService';
 
 export class FakePaymentService implements IPaymentService {
   async charge(_total: number): Promise<PaymentResult> {
