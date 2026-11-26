@@ -26,19 +26,19 @@ export class PostgresProductRepository implements IProductRepository {
   constructor(private readonly pool: Pool) {}
 
   async findById(id: string): Promise<Product | null> {
-    const result = await this.pool.query('SELECT * FROM products WHERE id = $1', [id]);
+    const result = await this.pool.query('SELECT * FROM products WHERE id = $1 AND deleted_at IS NULL', [id]);
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
   async findBySku(sku: string): Promise<Product | null> {
-    const result = await this.pool.query('SELECT * FROM products WHERE sku = $1', [sku]);
+    const result = await this.pool.query('SELECT * FROM products WHERE sku = $1 AND deleted_at IS NULL', [sku]);
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
   async search(params: ProductSearchParams): Promise<PaginatedProducts> {
     const { query, category, minPrice, maxPrice, page = 1, limit = 20 } = params;
     const offset = (page - 1) * limit;
-    const conditions: string[] = [];
+    const conditions: string[] = ['deleted_at IS NULL'];
     const values: unknown[] = [];
     let idx = 1;
 
@@ -63,7 +63,7 @@ export class PostgresProductRepository implements IProductRepository {
       idx++;
     }
 
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const where = `WHERE ${conditions.join(' AND ')}`;
     const orderBy = query
       ? `ORDER BY ts_rank(search_vector, plainto_tsquery('english', $1)) DESC`
       : 'ORDER BY created_at DESC';
@@ -118,22 +118,28 @@ export class PostgresProductRepository implements IProductRepository {
   }
 
   async delete(id: string): Promise<void> {
-    await this.pool.query('DELETE FROM products WHERE id = $1', [id]);
+    await this.pool.query(
+      'UPDATE products SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1',
+      [id]
+    );
   }
 
   async upsertBySku(input: CreateProductInput): Promise<{ product: Product; wasCreated: boolean }> {
-    const existing = await this.findBySku(input.sku);
+    const anyResult = await this.pool.query('SELECT * FROM products WHERE sku = $1', [input.sku]);
+    const existing = anyResult.rows[0];
+
     if (existing) {
-      const updated = await this.update(existing.id, {
-        name: input.name,
-        description: input.description,
-        category: input.category,
-        price: input.price,
-        stock: input.stock,
-        weightKg: input.weightKg,
-      });
-      return { product: updated, wasCreated: false };
+      const result = await this.pool.query(
+        `UPDATE products
+         SET name = $1, description = $2, category = $3, price = $4,
+             stock = $5, weight_kg = $6, deleted_at = NULL, updated_at = NOW()
+         WHERE sku = $7
+         RETURNING *`,
+        [input.name, input.description ?? null, input.category ?? null, input.price, input.stock, input.weightKg ?? null, input.sku]
+      );
+      return { product: mapRow(result.rows[0]), wasCreated: false };
     }
+
     const created = await this.create(input);
     return { product: created, wasCreated: true };
   }
