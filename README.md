@@ -89,6 +89,28 @@ Product names, descriptions, and categories are indexed as a `tsvector` column, 
 
 This covers the search requirement without Elasticsearch or Typesense. For a catalog of thousands of products, Postgres FTS is well within performance bounds.
 
+### API Versioning
+
+All routes are prefixed with `/api/v1/`. This allows breaking changes to be introduced in a future `/api/v2/` without affecting existing clients — a critical requirement for any API consumed by multiple teams or external integrations.
+
+### Rate Limiting
+
+Global rate limit of 100 requests per minute per IP via `@fastify/rate-limit`. Exceeding the limit returns `429 Too Many Requests` with a `Retry-After` header. The limit is intentionally conservative for a challenge; production values would be tuned per endpoint (e.g., the import endpoint could be more restrictive than the product listing).
+
+### Soft Deletes
+
+Products are never hard-deleted. The `DELETE /api/v1/products/:id` endpoint sets `deleted_at = NOW()` instead of removing the row. This preserves referential integrity for existing orders and maintains an audit trail. All read queries filter `WHERE deleted_at IS NULL`. On CSV re-import, a soft-deleted product with the same SKU is restored and updated rather than creating a duplicate.
+
+### Async CSV Import
+
+The import endpoint returns `202 Accepted` immediately with a `jobId`:
+
+```json
+{ "jobId": "uuid", "status": "processing", "message": "Import started. Poll /import/:id for results." }
+```
+
+Processing runs asynchronously via `setImmediate`. The frontend polls `GET /api/v1/products/import/:jobId` every second until the job reaches `completed` or `failed`. In production this would be a dedicated worker consuming from a message queue (SQS, BullMQ) — the `import_jobs` table and polling contract are already in place for that upgrade without changing the API surface.
+
 ### CSV Import Pipeline
 
 The sample CSV contains intentional edge cases. The import pipeline handles all of them:
@@ -130,25 +152,40 @@ If payment fails, the transaction rolls back stock before committing the failed 
 
 ---
 
+## Testing
+
+```bash
+cd backend && npm test
+```
+
+22 unit tests covering the two most critical layers:
+
+**CSV Validator** — every intentional edge case from the sample CSV: currency-prefixed prices, non-numeric prices, negative stock, XSS payloads, SQL injection attempts, empty names, whitespace-only names, missing optional fields, and multi-error accumulation per row.
+
+**Use cases** — business rules tested in isolation with mock repositories (no database required): SKU uniqueness enforcement in `CreateProduct`, stock sufficiency and product existence checks in `CreateOrder`.
+
+---
+
 ## API Reference
 
 ### Products
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/products` | List/search products. Params: `q`, `category`, `minPrice`, `maxPrice`, `page`, `limit` |
-| `GET` | `/api/products/:id` | Get product by ID |
-| `POST` | `/api/products` | Create product |
-| `PUT` | `/api/products/:id` | Update product |
-| `DELETE` | `/api/products/:id` | Delete product |
-| `POST` | `/api/products/import` | Import from CSV (`multipart/form-data`, field: `file`) |
+| `GET` | `/api/v1/products` | List/search products. Params: `q`, `category`, `minPrice`, `maxPrice`, `page`, `limit` |
+| `GET` | `/api/v1/products/:id` | Get product by ID |
+| `POST` | `/api/v1/products` | Create product |
+| `PUT` | `/api/v1/products/:id` | Update product |
+| `DELETE` | `/api/v1/products/:id` | Soft-delete product |
+| `POST` | `/api/v1/products/import` | Start async CSV import. Returns `202` with `jobId`. |
+| `GET` | `/api/v1/products/import/:jobId` | Poll import job status and error report |
 
 ### Orders
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api/orders` | Create order (triggers stock deduction + fake payment) |
-| `GET` | `/api/orders/:id` | Get order by ID |
+| `POST` | `/api/v1/orders` | Create order (stock deduction + fake payment, transactional) |
+| `GET` | `/api/v1/orders/:id` | Get order by ID |
 
 ---
 
@@ -161,3 +198,21 @@ If payment fails, the transaction rolls back stock before committing the failed 
 **Server-side rendering (Next.js) vs SPA:** Next.js would add SSR complexity for a challenge with no SEO requirements. A Vite SPA served by nginx is simpler, faster to build, and the right tool for an internal admin-style UI.
 
 **Redis for sessions/cache:** Not included. There are no authenticated sessions in this scope and the query load doesn't justify a caching layer. If this were a multi-tenant production app, Redis would be the first addition.
+
+---
+
+## Production Considerations
+
+These are deliberate scope decisions — not oversights. Each is documented because knowing *when* to apply a pattern is as important as knowing the pattern itself.
+
+**Authentication and RBAC:** The application has no auth layer. A production system would require JWT-based authentication and role-based access control separating admin operations (product management, CSV import) from customer operations (search, purchase). Skipped here because auth infrastructure would dominate the challenge without adding architectural signal.
+
+**Redis for stock reservation under high load:** `SELECT FOR UPDATE` is correct for this scale but creates a serialization bottleneck under extreme concurrency (e.g., flash sales). The production pattern is a two-phase approach: atomic stock reservation in Redis (`DECRBY` with rollback), followed by async confirmation in Postgres. Redis can sustain millions of atomic operations per second; Postgres cannot.
+
+**Message queue for async import:** The current `setImmediate`-based async runs in the same Node.js process. For large files or high import volume, this would block the event loop under load. A dedicated worker consuming from SQS or BullMQ is the production upgrade — the `import_jobs` polling contract is already in place.
+
+**PgBouncer:** Node's connection pool (max 10) is sufficient for a single instance but Postgres has a hard limit on total connections. PgBouncer as a connection pooler between app servers and Postgres is the standard solution for multi-instance deployments.
+
+**Idempotency keys on orders:** A network timeout mid-purchase could cause the client to retry and create a duplicate order. Production order endpoints accept an `Idempotency-Key` header and deduplicate within a time window.
+
+**Elasticsearch/Typesense at scale:** Postgres FTS handles millions of rows comfortably. Beyond that, a dedicated search engine provides better relevance tuning, faceted filters, and horizontal scalability. The repository interface (`IProductRepository.search`) is the seam where this upgrade would happen — the application layer would not change.
