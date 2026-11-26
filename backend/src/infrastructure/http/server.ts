@@ -67,7 +67,14 @@ async function main() {
     auditLog,
   });
 
-  app.get('/health', async () => ({ status: 'ok' }));
+  app.get('/health', async (_request, reply) => {
+    try {
+      await pool.query('SELECT 1');
+      return reply.send({ status: 'ok', db: 'ok' });
+    } catch {
+      return reply.status(503).send({ status: 'error', db: 'unreachable' });
+    }
+  });
 
   const port = parseInt(process.env.PORT ?? '3000', 10);
   await app.listen({ port, host: '0.0.0.0' });
