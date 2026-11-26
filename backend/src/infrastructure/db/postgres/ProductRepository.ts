@@ -123,10 +123,13 @@ export class PostgresProductRepository implements IProductRepository {
   }
 
   async delete(id: string): Promise<void> {
-    await this.pool.query(
-      'UPDATE products SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1',
+    const result = await this.pool.query(
+      'UPDATE products SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL',
       [id]
     );
+    if (result.rowCount === 0) {
+      throw new NotFoundError('Product', id);
+    }
   }
 
   async upsertBySku(input: CreateProductInput): Promise<{ product: Product; wasCreated: boolean }> {
