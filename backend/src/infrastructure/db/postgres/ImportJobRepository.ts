@@ -26,13 +26,17 @@ export class PostgresImportJobRepository implements IImportJobRepository {
     );
 
     if (errors.length > 0) {
-      for (const err of errors) {
-        await this.pool.query(
-          `INSERT INTO import_errors (id, import_job_id, row_number, field, raw_value, message)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [uuidv4(), id, err.rowNumber, err.field ?? null, err.rawValue ?? null, err.message]
-        );
-      }
+      await this.pool.query(
+        `INSERT INTO import_errors (id, import_job_id, row_number, field, raw_value, message)
+         SELECT gen_random_uuid(), $1, unnest($2::int[]), unnest($3::text[]), unnest($4::text[]), unnest($5::text[])`,
+        [
+          id,
+          errors.map((e) => e.rowNumber),
+          errors.map((e) => e.field ?? null),
+          errors.map((e) => e.rawValue ?? null),
+          errors.map((e) => e.message),
+        ]
+      );
     }
 
     const updated = await this.pool.query(`SELECT * FROM import_jobs WHERE id = $1`, [id]);
