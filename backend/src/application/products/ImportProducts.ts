@@ -67,6 +67,6 @@ export class ImportProducts {
     }
 
     await this.importJobRepository.complete(jobId, rows.length, importedRows, errors.length, errors);
-    await this.fileStore.delete(fileStoreId);
+    await this.fileStore.delete(fileStoreId).catch(() => {});
   }
 }
