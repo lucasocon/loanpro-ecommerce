@@ -1,5 +1,6 @@
 import { IProductRepository } from '../../domain/repositories/IProductRepository';
 import { IImportJobRepository } from '../../domain/repositories/IImportJobRepository';
+import { IImportFileStore } from '../../domain/repositories/IImportFileStore';
 import { IJobQueue } from '../../domain/services/IJobQueue';
 import { ImportError, ImportJob } from '../../domain/entities/ImportJob';
 import { CsvParser } from '../../infrastructure/csv/CsvParser';
@@ -9,26 +10,29 @@ export const IMPORT_QUEUE_NAME = 'import-products';
 
 export interface ImportJobPayload {
   jobId: string;
-  fileBuffer: number[];
+  fileStoreId: string;
 }
 
 export class ImportProducts {
   constructor(
     private readonly productRepository: IProductRepository,
     private readonly importJobRepository: IImportJobRepository,
-    private readonly jobQueue: IJobQueue
+    private readonly jobQueue: IJobQueue,
+    private readonly fileStore: IImportFileStore
   ) {}
 
   async start(filename: string, fileBuffer: Buffer): Promise<ImportJob> {
     const job = await this.importJobRepository.create(filename);
+    const fileStoreId = await this.fileStore.save(fileBuffer);
     await this.jobQueue.send(IMPORT_QUEUE_NAME, {
       jobId: job.id,
-      fileBuffer: Array.from(fileBuffer),
+      fileStoreId,
     } satisfies ImportJobPayload);
     return job;
   }
 
-  async process(jobId: string, fileBuffer: Buffer): Promise<void> {
+  async process(jobId: string, fileStoreId: string): Promise<void> {
+    const fileBuffer = await this.fileStore.load(fileStoreId);
     const rows = CsvParser.parse(fileBuffer);
     const errors: ImportError[] = [];
     let importedRows = 0;
@@ -51,5 +55,6 @@ export class ImportProducts {
     }
 
     await this.importJobRepository.complete(jobId, rows.length, importedRows, errors.length, errors);
+    await this.fileStore.delete(fileStoreId);
   }
 }

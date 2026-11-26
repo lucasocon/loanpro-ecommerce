@@ -7,6 +7,7 @@ import { runMigrations } from '../db/migrate';
 import { PostgresProductRepository } from '../db/postgres/ProductRepository';
 import { PostgresOrderRepository } from '../db/postgres/OrderRepository';
 import { PostgresImportJobRepository } from '../db/postgres/ImportJobRepository';
+import { PostgresImportFileStore } from '../db/postgres/PostgresImportFileStore';
 import { PostgresAuditLogRepository } from '../db/postgres/AuditLogRepository';
 import { FakePaymentService } from '../payment/FakePaymentService';
 import { getJobQueue } from '../queue/JobQueue';
@@ -46,10 +47,10 @@ async function main() {
   const paymentService = new FakePaymentService();
   const queue = await getJobQueue();
   const pgBossQueue = new PgBossJobQueue(queue);
-  const importProducts = new ImportProducts(productRepo, importJobRepo, pgBossQueue);
+  const fileStore = new PostgresImportFileStore(pool);
+  const importProducts = new ImportProducts(productRepo, importJobRepo, pgBossQueue, fileStore);
   await queue.work<ImportJobPayload>(IMPORT_QUEUE_NAME, async (job) => {
-    const buffer = Buffer.from(job.data.fileBuffer);
-    await importProducts.process(job.data.jobId, buffer);
+    await importProducts.process(job.data.jobId, job.data.fileStoreId);
   });
 
   await app.register(productRoutes, {
