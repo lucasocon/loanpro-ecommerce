@@ -27,10 +27,37 @@ export class PostgresOrderRepository implements IOrderRepository {
   constructor(private readonly pool: Pool) {}
 
   async findById(id: string): Promise<Order | null> {
-    const orderResult = await this.pool.query('SELECT * FROM orders WHERE id = $1', [id]);
-    if (!orderResult.rows[0]) return null;
-    const itemsResult = await this.pool.query('SELECT * FROM order_items WHERE order_id = $1', [id]);
-    return mapOrder(orderResult.rows[0], itemsResult.rows);
+    const result = await this.pool.query(
+      `SELECT
+         o.id, o.status, o.total, o.payment_status, o.created_at, o.updated_at,
+         i.id AS item_id, i.order_id, i.product_id, i.product_name, i.quantity, i.price_at_purchase
+       FROM orders o
+       LEFT JOIN order_items i ON i.order_id = o.id
+       WHERE o.id = $1`,
+      [id]
+    );
+
+    if (result.rows.length === 0) return null;
+
+    const first = result.rows[0];
+    return {
+      id: first.id as string,
+      status: first.status as Order['status'],
+      total: parseFloat(first.total as string),
+      paymentStatus: first.payment_status as Order['paymentStatus'],
+      createdAt: new Date(first.created_at as string),
+      updatedAt: new Date(first.updated_at as string),
+      items: result.rows
+        .filter((row) => row.item_id !== null)
+        .map((row) => ({
+          id: row.item_id as string,
+          orderId: row.order_id as string,
+          productId: row.product_id as string,
+          productName: row.product_name as string,
+          quantity: parseInt(row.quantity as string, 10),
+          priceAtPurchase: parseFloat(row.price_at_purchase as string),
+        })),
+    };
   }
 
   async create(items: Array<{ productId: string; quantity: number }>): Promise<Order> {
