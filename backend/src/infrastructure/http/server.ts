@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
 import { getPool } from '../db/connection';
 import { runMigrations } from '../db/migrate';
 import { PostgresProductRepository } from '../db/postgres/ProductRepository';
@@ -14,6 +15,7 @@ const app = Fastify({ logger: true });
 
 app.register(cors, { origin: true });
 app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
+app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
 
 app.setErrorHandler((error, _request, reply) => {
   if (error instanceof DomainError) {
@@ -35,13 +37,13 @@ async function main() {
   const importJobRepo = new PostgresImportJobRepository(pool);
 
   await app.register(productRoutes, {
-    prefix: '/api/products',
+    prefix: '/api/v1/products',
     productRepo,
     importJobRepo,
   });
 
   await app.register(orderRoutes, {
-    prefix: '/api/orders',
+    prefix: '/api/v1/orders',
     orderRepo,
     productRepo,
   });

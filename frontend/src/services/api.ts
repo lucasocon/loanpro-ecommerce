@@ -58,31 +58,31 @@ export interface ImportJob {
 
 export const productsApi = {
   search: (params: Record<string, string | number | undefined>) =>
-    http.get<PaginatedProducts>('/api/products', { params }).then((r) => r.data),
+    http.get<PaginatedProducts>('/api/v1/products', { params }).then((r) => r.data),
 
   get: (id: string) =>
-    http.get<Product>(`/api/products/${id}`).then((r) => r.data),
+    http.get<Product>(`/api/v1/products/${id}`).then((r) => r.data),
 
   create: (data: Omit<Product, 'id' | 'createdAt' | 'updatedAt'>) =>
-    http.post<Product>('/api/products', data).then((r) => r.data),
+    http.post<Product>('/api/v1/products', data).then((r) => r.data),
 
   update: (id: string, data: Partial<Product>) =>
-    http.put<Product>(`/api/products/${id}`, data).then((r) => r.data),
+    http.put<Product>(`/api/v1/products/${id}`, data).then((r) => r.data),
 
   delete: (id: string) =>
-    http.delete(`/api/products/${id}`),
+    http.delete(`/api/v1/products/${id}`),
 
   import: (file: File) => {
     const form = new FormData();
     form.append('file', file);
-    return http.post<ImportJob>('/api/products/import', form).then((r) => r.data);
+    return http.post<ImportJob>('/api/v1/products/import', form).then((r) => r.data);
   },
 };
 
 export const ordersApi = {
   create: (items: Array<{ productId: string; quantity: number }>) =>
-    http.post<Order>('/api/orders', { items }).then((r) => r.data),
+    http.post<Order>('/api/v1/orders', { items }).then((r) => r.data),
 
   get: (id: string) =>
-    http.get<Order>(`/api/orders/${id}`).then((r) => r.data),
+    http.get<Order>(`/api/v1/orders/${id}`).then((r) => r.data),
 };
