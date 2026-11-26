@@ -125,22 +125,23 @@ export class PostgresProductRepository implements IProductRepository {
   }
 
   async upsertBySku(input: CreateProductInput): Promise<{ product: Product; wasCreated: boolean }> {
-    const anyResult = await this.pool.query('SELECT * FROM products WHERE sku = $1', [input.sku]);
-    const existing = anyResult.rows[0];
-
-    if (existing) {
-      const result = await this.pool.query(
-        `UPDATE products
-         SET name = $1, description = $2, category = $3, price = $4,
-             stock = $5, weight_kg = $6, deleted_at = NULL, updated_at = NOW()
-         WHERE sku = $7
-         RETURNING *`,
-        [input.name, input.description ?? null, input.category ?? null, input.price, input.stock, input.weightKg ?? null, input.sku]
-      );
-      return { product: mapRow(result.rows[0]), wasCreated: false };
-    }
-
-    const created = await this.create(input);
-    return { product: created, wasCreated: true };
+    const id = uuidv4();
+    const result = await this.pool.query(
+      `INSERT INTO products (id, name, sku, description, category, price, stock, weight_kg)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (sku) DO UPDATE SET
+         name = EXCLUDED.name,
+         description = EXCLUDED.description,
+         category = EXCLUDED.category,
+         price = EXCLUDED.price,
+         stock = EXCLUDED.stock,
+         weight_kg = EXCLUDED.weight_kg,
+         deleted_at = NULL,
+         updated_at = NOW()
+       RETURNING *, (xmax = 0) AS was_created`,
+      [id, input.name, input.sku, input.description ?? null, input.category ?? null, input.price, input.stock, input.weightKg ?? null]
+    );
+    const row = result.rows[0];
+    return { product: mapRow(row), wasCreated: row.was_created as boolean };
   }
 }
