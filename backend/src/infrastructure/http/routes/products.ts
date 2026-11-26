@@ -13,10 +13,11 @@ interface ProductRoutesOptions extends FastifyPluginOptions {
   productRepo: IProductRepository;
   importJobRepo: IImportJobRepository;
   auditLog: IAuditLogRepository;
+  importProducts: ImportProducts;
 }
 
 export async function productRoutes(app: FastifyInstance, opts: ProductRoutesOptions) {
-  const { productRepo, importJobRepo, auditLog } = opts;
+  const { productRepo, importJobRepo, auditLog, importProducts } = opts;
 
   app.get('/', async (request, reply) => {
     const { q, category, minPrice, maxPrice, page, limit } = request.query as Record<string, string>;
@@ -73,8 +74,7 @@ export async function productRoutes(app: FastifyInstance, opts: ProductRoutesOpt
       return reply.status(400).send({ error: 'No file uploaded' });
     }
     const buffer = await data.toBuffer();
-    const useCase = new ImportProducts(productRepo, importJobRepo);
-    const job = await useCase.start(data.filename, buffer);
+    const job = await importProducts.start(data.filename, buffer);
     return reply.status(202).send({
       jobId: job.id,
       status: job.status,
