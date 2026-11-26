@@ -1,8 +1,8 @@
 import { Pool } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
 import { Order } from '../../../domain/entities/Order';
-import { IOrderRepository, CreateOrderData } from '../../../domain/repositories/IOrderRepository';
-import { InsufficientStockError } from '../../../domain/errors/DomainError';
+import { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
+import { InsufficientStockError, NotFoundError } from '../../../domain/errors/DomainError';
 
 function mapOrder(orderRow: Record<string, unknown>, items: Record<string, unknown>[]): Order {
   return {
@@ -33,41 +33,57 @@ export class PostgresOrderRepository implements IOrderRepository {
     return mapOrder(orderResult.rows[0], itemsResult.rows);
   }
 
-  async create(data: CreateOrderData): Promise<Order> {
+  async create(items: Array<{ productId: string; quantity: number }>): Promise<Order> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const orderId = uuidv4();
 
-      if (data.status === 'confirmed') {
-        for (const item of data.items) {
-          const result = await client.query(
-            'SELECT stock FROM products WHERE id = $1 FOR UPDATE',
-            [item.productId]
-          );
-          const stock = parseInt(result.rows[0]?.stock, 10);
-          if (!result.rows[0] || stock < item.quantity) {
-            throw new InsufficientStockError(item.productId, item.quantity, stock ?? 0);
-          }
-          await client.query(
-            'UPDATE products SET stock = stock - $1, updated_at = NOW() WHERE id = $2',
-            [item.quantity, item.productId]
-          );
+      const resolvedItems: Array<{
+        productId: string;
+        productName: string;
+        quantity: number;
+        price: number;
+      }> = [];
+
+      for (const item of items) {
+        const result = await client.query(
+          'SELECT id, name, price, stock FROM products WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [item.productId]
+        );
+        if (!result.rows[0]) {
+          throw new NotFoundError('Product', item.productId);
         }
+        const stock = parseInt(result.rows[0].stock, 10);
+        if (stock < item.quantity) {
+          throw new InsufficientStockError(item.productId, item.quantity, stock);
+        }
+        await client.query(
+          'UPDATE products SET stock = stock - $1, updated_at = NOW() WHERE id = $2',
+          [item.quantity, item.productId]
+        );
+        resolvedItems.push({
+          productId: item.productId,
+          productName: result.rows[0].name as string,
+          quantity: item.quantity,
+          price: parseFloat(result.rows[0].price),
+        });
       }
+
+      const total = resolvedItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+      const orderId = uuidv4();
 
       const orderResult = await client.query(
         `INSERT INTO orders (id, status, total, payment_status)
-         VALUES ($1, $2, $3, $4) RETURNING *`,
-        [orderId, data.status, data.total.toFixed(2), data.paymentStatus]
+         VALUES ($1, 'pending', $2, 'pending') RETURNING *`,
+        [orderId, total.toFixed(2)]
       );
 
       const itemRows: Record<string, unknown>[] = [];
-      for (const item of data.items) {
+      for (const item of resolvedItems) {
         const itemResult = await client.query(
           `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price_at_purchase)
            VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-          [uuidv4(), orderId, item.productId, item.productName, item.quantity, item.priceAtPurchase]
+          [uuidv4(), orderId, item.productId, item.productName, item.quantity, item.price]
         );
         itemRows.push(itemResult.rows[0]);
       }
@@ -79,6 +95,44 @@ export class PostgresOrderRepository implements IOrderRepository {
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  async updateStatus(
+    id: string,
+    status: 'confirmed' | 'cancelled',
+    paymentStatus: 'paid' | 'failed'
+  ): Promise<void> {
+    if (status === 'cancelled') {
+      const client = await this.pool.connect();
+      try {
+        await client.query('BEGIN');
+        const itemsResult = await client.query(
+          'SELECT product_id, quantity FROM order_items WHERE order_id = $1',
+          [id]
+        );
+        for (const row of itemsResult.rows) {
+          await client.query(
+            'UPDATE products SET stock = stock + $1, updated_at = NOW() WHERE id = $2',
+            [parseInt(row.quantity, 10), row.product_id]
+          );
+        }
+        await client.query(
+          'UPDATE orders SET status = $1, payment_status = $2, updated_at = NOW() WHERE id = $3',
+          [status, paymentStatus, id]
+        );
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    } else {
+      await this.pool.query(
+        'UPDATE orders SET status = $1, payment_status = $2, updated_at = NOW() WHERE id = $3',
+        [status, paymentStatus, id]
+      );
     }
   }
 }

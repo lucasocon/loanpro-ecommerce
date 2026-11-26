@@ -1,50 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CreateOrder } from './CreateOrder';
 import { IOrderRepository } from '../../domain/repositories/IOrderRepository';
-import { IProductRepository } from '../../domain/repositories/IProductRepository';
 import { IPaymentService } from '../../domain/repositories/IPaymentService';
 import { IAuditLogRepository } from '../../domain/repositories/IAuditLogRepository';
-import { Product } from '../../domain/entities/Product';
 import { Order } from '../../domain/entities/Order';
-import { NotFoundError, InsufficientStockError } from '../../domain/errors/DomainError';
 
-const makeProduct = (overrides: Partial<Product> = {}): Product => ({
-  id: 'prod-1',
-  name: 'Test Product',
-  sku: 'T-001',
-  description: null,
-  category: null,
-  price: 10,
-  stock: 5,
-  weightKg: null,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-  ...overrides,
-});
-
-const mockOrder: Order = {
+const mockPendingOrder: Order = {
   id: 'order-1',
-  status: 'confirmed',
+  status: 'pending',
   total: 20,
-  paymentStatus: 'paid',
-  items: [],
+  paymentStatus: 'pending',
+  items: [{ id: 'item-1', orderId: 'order-1', productId: 'prod-1', productName: 'Test', quantity: 2, priceAtPurchase: 10 }],
   createdAt: new Date(),
   updatedAt: new Date(),
-};
-
-const mockProductRepo: IProductRepository = {
-  findById: vi.fn(),
-  findBySku: vi.fn(),
-  search: vi.fn(),
-  create: vi.fn(),
-  update: vi.fn(),
-  delete: vi.fn(),
-  upsertBySku: vi.fn(),
 };
 
 const mockOrderRepo: IOrderRepository = {
   findById: vi.fn(),
   create: vi.fn(),
+  updateStatus: vi.fn(),
 };
 
 const mockPaymentService: IPaymentService = {
@@ -58,85 +32,42 @@ const mockAuditLog: IAuditLogRepository = {
 describe('CreateOrder', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('creates a confirmed order when stock is sufficient and payment succeeds', async () => {
-    vi.mocked(mockProductRepo.findById).mockResolvedValue(makeProduct({ stock: 10 }));
+  it('confirms order when payment succeeds', async () => {
+    vi.mocked(mockOrderRepo.create).mockResolvedValue(mockPendingOrder);
     vi.mocked(mockPaymentService.charge).mockResolvedValue({ success: true });
-    vi.mocked(mockOrderRepo.create).mockResolvedValue(mockOrder);
+    vi.mocked(mockOrderRepo.updateStatus).mockResolvedValue(undefined);
 
-    const useCase = new CreateOrder(mockOrderRepo, mockProductRepo, mockPaymentService, mockAuditLog);
-    const result = await useCase.execute({
-      items: [{ productId: 'prod-1', quantity: 2 }],
-    });
+    const useCase = new CreateOrder(mockOrderRepo, mockPaymentService, mockAuditLog);
+    const result = await useCase.execute({ items: [{ productId: 'prod-1', quantity: 2 }] });
 
-    expect(result).toEqual(mockOrder);
+    expect(mockOrderRepo.create).toHaveBeenCalledWith([{ productId: 'prod-1', quantity: 2 }]);
     expect(mockPaymentService.charge).toHaveBeenCalledWith(20);
-    expect(mockOrderRepo.create).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'confirmed', paymentStatus: 'paid', total: 20 })
-    );
+    expect(mockOrderRepo.updateStatus).toHaveBeenCalledWith('order-1', 'confirmed', 'paid');
+    expect(result.status).toBe('confirmed');
+    expect(result.paymentStatus).toBe('paid');
   });
 
-  it('creates a cancelled order when payment fails', async () => {
-    vi.mocked(mockProductRepo.findById).mockResolvedValue(makeProduct({ stock: 10, price: 50 }));
+  it('cancels order when payment fails', async () => {
+    vi.mocked(mockOrderRepo.create).mockResolvedValue(mockPendingOrder);
     vi.mocked(mockPaymentService.charge).mockResolvedValue({ success: false });
-    vi.mocked(mockOrderRepo.create).mockResolvedValue({ ...mockOrder, status: 'cancelled', paymentStatus: 'failed' });
+    vi.mocked(mockOrderRepo.updateStatus).mockResolvedValue(undefined);
 
-    const useCase = new CreateOrder(mockOrderRepo, mockProductRepo, mockPaymentService, mockAuditLog);
-    await useCase.execute({ items: [{ productId: 'prod-1', quantity: 1 }] });
+    const useCase = new CreateOrder(mockOrderRepo, mockPaymentService, mockAuditLog);
+    const result = await useCase.execute({ items: [{ productId: 'prod-1', quantity: 2 }] });
 
-    expect(mockOrderRepo.create).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'cancelled', paymentStatus: 'failed' })
-    );
+    expect(mockOrderRepo.updateStatus).toHaveBeenCalledWith('order-1', 'cancelled', 'failed');
+    expect(result.status).toBe('cancelled');
+    expect(result.paymentStatus).toBe('failed');
   });
 
-  it('throws NotFoundError when product does not exist', async () => {
-    vi.mocked(mockProductRepo.findById).mockResolvedValue(null);
+  it('propagates errors from repository create', async () => {
+    vi.mocked(mockOrderRepo.create).mockRejectedValue(new Error('Insufficient stock'));
 
-    const useCase = new CreateOrder(mockOrderRepo, mockProductRepo, mockPaymentService, mockAuditLog);
+    const useCase = new CreateOrder(mockOrderRepo, mockPaymentService, mockAuditLog);
     await expect(
-      useCase.execute({ items: [{ productId: 'non-existent', quantity: 1 }] })
-    ).rejects.toThrow(NotFoundError);
+      useCase.execute({ items: [{ productId: 'prod-1', quantity: 100 }] })
+    ).rejects.toThrow('Insufficient stock');
 
     expect(mockPaymentService.charge).not.toHaveBeenCalled();
-    expect(mockOrderRepo.create).not.toHaveBeenCalled();
-  });
-
-  it('throws InsufficientStockError when quantity exceeds available stock', async () => {
-    vi.mocked(mockProductRepo.findById).mockResolvedValue(makeProduct({ stock: 1 }));
-
-    const useCase = new CreateOrder(mockOrderRepo, mockProductRepo, mockPaymentService, mockAuditLog);
-    await expect(
-      useCase.execute({ items: [{ productId: 'prod-1', quantity: 5 }] })
-    ).rejects.toThrow(InsufficientStockError);
-
-    expect(mockPaymentService.charge).not.toHaveBeenCalled();
-    expect(mockOrderRepo.create).not.toHaveBeenCalled();
-  });
-
-  it('throws InsufficientStockError when stock is exactly zero', async () => {
-    vi.mocked(mockProductRepo.findById).mockResolvedValue(makeProduct({ stock: 0 }));
-
-    const useCase = new CreateOrder(mockOrderRepo, mockProductRepo, mockPaymentService, mockAuditLog);
-    await expect(
-      useCase.execute({ items: [{ productId: 'prod-1', quantity: 1 }] })
-    ).rejects.toThrow(InsufficientStockError);
-  });
-
-  it('validates all items before charging payment', async () => {
-    vi.mocked(mockProductRepo.findById)
-      .mockResolvedValueOnce(makeProduct({ stock: 10 }))
-      .mockResolvedValueOnce(null);
-
-    const useCase = new CreateOrder(mockOrderRepo, mockProductRepo, mockPaymentService, mockAuditLog);
-    await expect(
-      useCase.execute({
-        items: [
-          { productId: 'prod-1', quantity: 1 },
-          { productId: 'missing', quantity: 1 },
-        ],
-      })
-    ).rejects.toThrow(NotFoundError);
-
-    expect(mockPaymentService.charge).not.toHaveBeenCalled();
-    expect(mockOrderRepo.create).not.toHaveBeenCalled();
   });
 });

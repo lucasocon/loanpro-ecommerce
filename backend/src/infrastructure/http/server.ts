@@ -61,7 +61,6 @@ async function main() {
   await app.register(orderRoutes, {
     prefix: '/api/v1/orders',
     orderRepo,
-    productRepo,
     paymentService,
     auditLog,
   });
