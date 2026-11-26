@@ -6,6 +6,7 @@ import {
   PaginatedProducts,
   ProductSearchParams,
 } from '../../../domain/repositories/IProductRepository';
+import { NotFoundError } from '../../../domain/errors/DomainError';
 
 function mapRow(row: Record<string, unknown>): Product {
   return {
@@ -111,9 +112,12 @@ export class PostgresProductRepository implements IProductRepository {
     values.push(id);
 
     const result = await this.pool.query(
-      `UPDATE products SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+      `UPDATE products SET ${fields.join(', ')} WHERE id = $${idx} AND deleted_at IS NULL RETURNING *`,
       values
     );
+    if (!result.rows[0]) {
+      throw new NotFoundError('Product', id);
+    }
     return mapRow(result.rows[0]);
   }
 
