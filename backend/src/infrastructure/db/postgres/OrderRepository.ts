@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
 import { Order } from '../../../domain/entities/Order';
-import { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
+import { IOrderRepository, OrderItemRequest } from '../../../domain/repositories/IOrderRepository';
 import { InsufficientStockError, NotFoundError } from '../../../domain/errors/DomainError';
 
 function mapOrderFields(row: Record<string, unknown>) {
@@ -68,7 +68,7 @@ export class PostgresOrderRepository implements IOrderRepository {
     };
   }
 
-  async create(items: Array<{ productId: string; quantity: number }>): Promise<Order> {
+  async create(items: OrderItemRequest[]): Promise<Order> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
