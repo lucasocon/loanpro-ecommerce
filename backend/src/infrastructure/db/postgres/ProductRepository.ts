@@ -1,0 +1,140 @@
+import { Pool } from 'pg';
+import { v4 as uuidv4 } from 'uuid';
+import { Product, CreateProductInput, UpdateProductInput } from '../../../domain/entities/Product';
+import {
+  IProductRepository,
+  PaginatedProducts,
+  ProductSearchParams,
+} from '../../../domain/repositories/IProductRepository';
+
+function mapRow(row: Record<string, unknown>): Product {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    sku: row.sku as string,
+    description: (row.description as string) ?? null,
+    category: (row.category as string) ?? null,
+    price: parseFloat(row.price as string),
+    stock: parseInt(row.stock as string, 10),
+    weightKg: row.weight_kg != null ? parseFloat(row.weight_kg as string) : null,
+    createdAt: new Date(row.created_at as string),
+    updatedAt: new Date(row.updated_at as string),
+  };
+}
+
+export class PostgresProductRepository implements IProductRepository {
+  constructor(private readonly pool: Pool) {}
+
+  async findById(id: string): Promise<Product | null> {
+    const result = await this.pool.query('SELECT * FROM products WHERE id = $1', [id]);
+    return result.rows[0] ? mapRow(result.rows[0]) : null;
+  }
+
+  async findBySku(sku: string): Promise<Product | null> {
+    const result = await this.pool.query('SELECT * FROM products WHERE sku = $1', [sku]);
+    return result.rows[0] ? mapRow(result.rows[0]) : null;
+  }
+
+  async search(params: ProductSearchParams): Promise<PaginatedProducts> {
+    const { query, category, minPrice, maxPrice, page = 1, limit = 20 } = params;
+    const offset = (page - 1) * limit;
+    const conditions: string[] = [];
+    const values: unknown[] = [];
+    let idx = 1;
+
+    if (query) {
+      conditions.push(`search_vector @@ plainto_tsquery('english', $${idx})`);
+      values.push(query);
+      idx++;
+    }
+    if (category) {
+      conditions.push(`category ILIKE $${idx}`);
+      values.push(`%${category}%`);
+      idx++;
+    }
+    if (minPrice !== undefined) {
+      conditions.push(`price >= $${idx}`);
+      values.push(minPrice);
+      idx++;
+    }
+    if (maxPrice !== undefined) {
+      conditions.push(`price <= $${idx}`);
+      values.push(maxPrice);
+      idx++;
+    }
+
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const orderBy = query
+      ? `ORDER BY ts_rank(search_vector, plainto_tsquery('english', $1)) DESC`
+      : 'ORDER BY created_at DESC';
+
+    const countResult = await this.pool.query(`SELECT COUNT(*) FROM products ${where}`, values);
+    const total = parseInt(countResult.rows[0].count, 10);
+
+    const dataResult = await this.pool.query(
+      `SELECT * FROM products ${where} ${orderBy} LIMIT $${idx} OFFSET $${idx + 1}`,
+      [...values, limit, offset]
+    );
+
+    return {
+      items: dataResult.rows.map(mapRow),
+      total,
+      page,
+      limit,
+    };
+  }
+
+  async create(input: CreateProductInput): Promise<Product> {
+    const id = uuidv4();
+    const result = await this.pool.query(
+      `INSERT INTO products (id, name, sku, description, category, price, stock, weight_kg)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [id, input.name, input.sku, input.description ?? null, input.category ?? null, input.price, input.stock, input.weightKg ?? null]
+    );
+    return mapRow(result.rows[0]);
+  }
+
+  async update(id: string, input: UpdateProductInput): Promise<Product> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let idx = 1;
+
+    if (input.name !== undefined) { fields.push(`name = $${idx++}`); values.push(input.name); }
+    if (input.description !== undefined) { fields.push(`description = $${idx++}`); values.push(input.description); }
+    if (input.category !== undefined) { fields.push(`category = $${idx++}`); values.push(input.category); }
+    if (input.price !== undefined) { fields.push(`price = $${idx++}`); values.push(input.price); }
+    if (input.stock !== undefined) { fields.push(`stock = $${idx++}`); values.push(input.stock); }
+    if (input.weightKg !== undefined) { fields.push(`weight_kg = $${idx++}`); values.push(input.weightKg); }
+
+    fields.push(`updated_at = NOW()`);
+    values.push(id);
+
+    const result = await this.pool.query(
+      `UPDATE products SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+      values
+    );
+    return mapRow(result.rows[0]);
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.pool.query('DELETE FROM products WHERE id = $1', [id]);
+  }
+
+  async upsertBySku(input: CreateProductInput): Promise<{ product: Product; wasCreated: boolean }> {
+    const existing = await this.findBySku(input.sku);
+    if (existing) {
+      const updated = await this.update(existing.id, {
+        name: input.name,
+        description: input.description,
+        category: input.category,
+        price: input.price,
+        stock: input.stock,
+        weightKg: input.weightKg,
+      });
+      return { product: updated, wasCreated: false };
+    }
+    const created = await this.create(input);
+    return { product: created, wasCreated: true };
+  }
+}
