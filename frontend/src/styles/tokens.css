@@ -1,0 +1,95 @@
+@import '@fontsource-variable/manrope';
+
+:root {
+  --lp-navy: #171768;
+  --lp-indigo: #4343C2;
+  --lp-violet: #5233ED;
+  --lp-violet-bright: #5722EE;
+  --lp-indigo-deep: #3022BB;
+  --lp-slate: #27313F;
+  --lp-sky: #78D0F8;
+  --lp-coral: #FB726A;
+  --lp-page: #F5F8FF;
+  --lp-card: #FBFBFB;
+  --lp-white: #FFFFFF;
+  --lp-mist: #EDEDED;
+  --lp-ink: #09090A;
+  --lp-hero-tint: #DBE5F7;
+
+  --lp-indigo-hover: #36369C;
+  --lp-indigo-pressed: #2B2B80;
+  --lp-indigo-50: #EEEEFB;
+  --lp-indigo-100: #DCDCF6;
+  --lp-gray-700: #5B6478;
+  --lp-gray-500: #8A92A6;
+  --lp-gray-300: #C9CEE0;
+  --lp-gray-200: #E3E7F2;
+  --lp-gray-100: #F0F3FA;
+
+  --lp-success: #067647;    --lp-success-bg: #ECFDF3;  --lp-success-border: #ABEFC6;
+  --lp-warning: #B54708;    --lp-warning-bg: #FFFAEB;  --lp-warning-border: #FEDF89;
+  --lp-danger: #B42318;     --lp-danger-bg: #FEF3F2;   --lp-danger-border: #FECDCA;
+  --lp-danger-solid: #D92D20;
+  --lp-info: var(--lp-indigo); --lp-info-bg: var(--lp-indigo-50);
+
+  --lp-text: var(--lp-navy);
+  --lp-text-secondary: var(--lp-gray-700);
+  --lp-text-muted: var(--lp-gray-500);
+  --lp-text-inverse: #FFFFFF;
+  --lp-link: var(--lp-violet);
+  --lp-link-hover: var(--lp-indigo-deep);
+
+  --lp-bg: var(--lp-page);
+  --lp-surface: #FFFFFF;
+  --lp-surface-raised: var(--lp-card);
+  --lp-surface-hover: var(--lp-gray-100);
+  --lp-surface-selected: var(--lp-indigo-50);
+
+  --lp-action: var(--lp-indigo);
+  --lp-action-hover: var(--lp-indigo-hover);
+  --lp-action-pressed: var(--lp-indigo-pressed);
+  --lp-accent: var(--lp-violet);
+
+  --lp-border: var(--lp-gray-200);
+  --lp-border-input: var(--lp-gray-300);
+  --lp-border-strong: var(--lp-navy);
+  --lp-focus: var(--lp-violet);
+
+  --lp-radius-pill: 9999px;
+  --lp-radius-card: 22.5px;
+  --lp-radius-menu: 15px;
+  --lp-radius-input: 12px;
+  --lp-radius-sm: 8px;
+
+  --lp-shadow-menu: 0 4px 24px 0 rgba(16,16,42,.05);
+  --lp-shadow-card: 0 15px 15px 0 rgba(39,39,55,.05);
+  --lp-shadow-modal: 0 24px 48px -12px rgba(16,16,42,.18);
+  --lp-shadow-sticky: 0 -4px 16px 0 rgba(16,16,42,.06);
+
+  --lp-space-1: 4px;  --lp-space-2: 8px;   --lp-space-3: 12px;
+  --lp-space-4: 16px; --lp-space-5: 20px;  --lp-space-6: 24px;
+  --lp-space-8: 32px; --lp-space-10: 40px; --lp-space-12: 48px;
+  --lp-space-16: 64px;
+
+  --font-sans: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--lp-text);
+  background: var(--lp-bg);
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--lp-link); text-decoration: none; }
+a:hover { color: var(--lp-link-hover); }
+
+button, input, select, textarea {
+  font-family: inherit;
+}
